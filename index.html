@@ -97,18 +97,7 @@
   <!-- Toast Container -->
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <script type="module">
-    import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import {
-      getFirestore,
-      doc,
-      setDoc,
-      addDoc,
-      collection,
-      onSnapshot
-    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
+  <script>
     // =========================================================================
     // 1. CONSTANTS, STORAGE KEYS & DEFAULT STATE
     // =========================================================================
@@ -185,6 +174,10 @@
     let db = null;
     let auth = null;
     let currentUser = null;
+    let fbSetDoc = null;
+    let fbAddDoc = null;
+    let fbDoc = null;
+    let fbCollection = null;
     let mediaRecorder = null;
     let mediaStream = null;
     let recordedChunks = [];
@@ -667,6 +660,21 @@
       if (!fbConfig) return;
 
       try {
+        const [
+          { initializeApp, getApps },
+          { getAuth, signInAnonymously, signInWithCustomToken },
+          { getFirestore, doc, setDoc, addDoc, collection, onSnapshot }
+        ] = await Promise.all([
+          import("https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js"),
+          import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js"),
+          import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js")
+        ]);
+
+        fbDoc = doc;
+        fbSetDoc = setDoc;
+        fbAddDoc = addDoc;
+        fbCollection = collection;
+
         const existing = getApps();
         const fbApp = existing.length ? existing[0] : initializeApp(fbConfig);
         auth = getAuth(fbApp);
@@ -815,9 +823,9 @@
         state.accounts.unshift(account);
       }
       persistLocalMirror(true);
-      if (db && currentUser) {
+      if (db && currentUser && fbSetDoc && fbDoc) {
         try {
-          await setDoc(doc(db, "artifacts", appId, "public", "data", "jay_twin_accounts", account.id), account, { merge: true });
+          await fbSetDoc(fbDoc(db, "artifacts", appId, "public", "data", "jay_twin_accounts", account.id), account, { merge: true });
         } catch (err) {
           console.error("Account write error:", err);
         }
@@ -832,9 +840,9 @@
         state.threads.unshift(thread);
       }
       persistLocalMirror(true);
-      if (db && currentUser) {
+      if (db && currentUser && fbSetDoc && fbDoc) {
         try {
-          await setDoc(doc(db, "artifacts", appId, "public", "data", "jay_twin_threads", thread.id), thread, { merge: true });
+          await fbSetDoc(fbDoc(db, "artifacts", appId, "public", "data", "jay_twin_threads", thread.id), thread, { merge: true });
         } catch (err) {
           console.error("Thread write error:", err);
         }
@@ -857,9 +865,9 @@
       }
 
       let assignedId = `msg_${now}_${Math.random().toString(36).slice(2, 8)}`;
-      if (db && currentUser) {
+      if (db && currentUser && fbAddDoc && fbCollection) {
         try {
-          const ref = await addDoc(collection(db, "artifacts", appId, "public", "data", "jay_twin_messages"), msgData);
+          const ref = await fbAddDoc(fbCollection(db, "artifacts", appId, "public", "data", "jay_twin_messages"), msgData);
           assignedId = ref.id;
         } catch (err) {
           console.error("Message write error:", err);
@@ -1028,9 +1036,9 @@
         localStorage.removeItem(STORAGE_KEYS.CUSTOM_FB);
       }
 
-      if (db && currentUser) {
+      if (db && currentUser && fbSetDoc && fbDoc) {
         try {
-          await setDoc(doc(db, "artifacts", appId, "public", "data", "jay_twin_settings", "primary"), state.settings, { merge: true });
+          await fbSetDoc(fbDoc(db, "artifacts", appId, "public", "data", "jay_twin_settings", "primary"), state.settings, { merge: true });
         } catch (err) {
           console.error("Settings save error:", err);
         }
@@ -2047,6 +2055,36 @@
         });
       });
 
+      document.querySelectorAll("[data-rec-cancel]").forEach((btn) => {
+        btn.addEventListener("click", () => finishVoiceRecording(true));
+      });
+
+      document.querySelectorAll("[data-rec-stop]").forEach((btn) => {
+        btn.addEventListener("click", () => finishVoiceRecording(false));
+      });
+
+      document.querySelectorAll("[data-lightbox-src]").forEach((img) => {
+        img.addEventListener("click", () => openLightbox(img.getAttribute("data-lightbox-src")));
+      });
+
+      document.querySelectorAll("[data-play-voice]").forEach((btn) => {
+        btn.addEventListener("click", () => toggleVoicePlayback(btn.getAttribute("data-play-voice")));
+      });
+
+      document.querySelectorAll("[data-audio-scrub]").forEach((range) => {
+        range.addEventListener("input", () => {
+          const msgId = range.getAttribute("data-audio-scrub");
+          if (activeAudioEl && activeAudioMsgId === msgId) {
+            const dur = Number.isFinite(activeAudioEl.duration) && activeAudioEl.duration > 0
+              ? activeAudioEl.duration
+              : Number(activeAudioEl.dataset.fallbackDuration) || 0;
+            if (dur > 0) {
+              activeAudioEl.currentTime = (Number(range.value) / 100) * dur;
+            }
+          }
+        });
+      });
+
       // Console gate & section navigation events
       const consolePassInp = document.getElementById("console-pass-input");
       if (consolePassInp) {
@@ -2166,9 +2204,17 @@
     });
 
     // Boot
-    loadLocalState();
-    render();
-    initCloudBackend();
+    try {
+      loadLocalState();
+      render();
+      initCloudBackend();
+    } catch (err) {
+      const root = document.getElementById("app");
+      if (root) {
+        root.innerHTML = `<div class="p-6 font-mono text-xs text-rose-300">Startup error: ${escapeHtml(err?.message || err)}</div>`;
+      }
+      console.error(err);
+    }
   </script>
 </body>
 </html>
