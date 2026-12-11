@@ -196,6 +196,25 @@
 
     const MAX_RECORD_SECONDS = 60;
     const WAVEFORM_BARS = [32, 68, 44, 88, 56, 94, 40, 76, 62, 100, 48, 82, 38, 72, 58, 90, 46, 70, 52, 84, 36, 64, 42, 74];
+
+    // =========================================================================
+    // 2. FORMATTING, ESCAPING & MEDIA HELPERS
+    // =========================================================================
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function normalizeUsername(name) {
+      return String(name || "").trim().toLowerCase();
+    }
+
+    function formatTime(ts) {
+      if (!ts) return "";
       try {
         return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       } catch {
@@ -811,6 +830,17 @@
         state.threads[idx] = { ...state.threads[idx], ...thread };
       } else {
         state.threads.unshift(thread);
+      }
+      persistLocalMirror(true);
+      if (db && currentUser) {
+        try {
+          await setDoc(doc(db, "artifacts", appId, "public", "data", "jay_twin_threads", thread.id), thread, { merge: true });
+        } catch (err) {
+          console.error("Thread write error:", err);
+        }
+      }
+    }
+
     async function createMessage(threadId, role, text, attachment = null) {
       const now = Date.now();
       const cleanText = String(text || "").trim();
@@ -2017,36 +2047,36 @@
         });
       });
 
-      document.querySelectorAll("[data-rec-cancel]").forEach((btn) => {
-        btn.addEventListener("click", () => finishVoiceRecording(true));
-      });
+      // Console gate & section navigation events
+      const consolePassInp = document.getElementById("console-pass-input");
+      if (consolePassInp) {
+        consolePassInp.addEventListener("input", (e) => {
+          state.consolePassInput = e.target.value;
+        });
+      }
 
-      document.querySelectorAll("[data-rec-stop]").forEach((btn) => {
-        btn.addEventListener("click", () => finishVoiceRecording(false));
-      });
-
-      // Lightbox & inline audio players
-      document.querySelectorAll("[data-lightbox-src]").forEach((img) => {
-        img.addEventListener("click", () => openLightbox(img.getAttribute("data-lightbox-src")));
-      });
-
-      document.querySelectorAll("[data-play-voice]").forEach((btn) => {
-        btn.addEventListener("click", () => toggleVoicePlayback(btn.getAttribute("data-play-voice")));
-      });
-
-      document.querySelectorAll("[data-audio-scrub]").forEach((range) => {
-        range.addEventListener("input", (e) => {
-          const msgId = range.getAttribute("data-audio-scrub");
-          const pct = Number(e.target.value) / 100;
-          if (activeAudioEl && activeAudioMsgId === msgId) {
-            const dur = Number.isFinite(activeAudioEl.duration) && activeAudioEl.duration > 0
-              ? activeAudioEl.duration
-              : Number(activeAudioEl.dataset.fallbackDuration) || 0;
-            if (dur > 0) {
-              activeAudioEl.currentTime = pct * dur;
-              updateAudioPlayerDom(msgId, !activeAudioEl.paused, activeAudioEl.currentTime, dur);
-            }
+      const consoleAuthForm = document.getElementById("console-auth-form");
+      if (consoleAuthForm) {
+        consoleAuthForm.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const expected = String(state.settings.consolePasscode || "1990").trim();
+          if (state.consolePassInput.trim() === expected) {
+            state.consoleUnlocked = true;
+            state.consolePassInput = "";
+            state.consolePassError = "";
+            render();
+            scrollConversations();
+          } else {
+            state.consolePassError = "Invalid access key.";
+            render();
           }
+        });
+      }
+
+      document.querySelectorAll("[data-console-section]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.consoleSection = btn.getAttribute("data-console-section") || "threads";
+          render();
         });
       });
 
